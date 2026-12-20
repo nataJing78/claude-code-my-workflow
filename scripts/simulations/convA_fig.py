@@ -1,6 +1,7 @@
 #!/usr/bin/env python3.13
 """
-Identification Monte Carlo for the CEO social-matching model (Convention A).
+Identification Monte Carlo for the CEO social-matching model (Convention A) --
+BASELINE linear amenity.
 
 Convention A (the paper's original specification): the non-pecuniary amenity is
 the CEO's non-pecuniary SHARE of the total match value, so it does NOT enter the
@@ -8,31 +9,31 @@ total match value and does NOT affect the assignment. The stable assignment
 maximizes aggregate match value MV alone; the amenity is identified from the
 transfers (the pay discount prosocial CEOs accept at socially oriented firms).
 
-This script demonstrates, by simulation, that under Convention A with a
-square-root amenity NP = gamma_type * sqrt(S_f):
+BASELINE amenity form: NP = gamma_type * S_f (LINEAR -- parsimonious and
+interpretable; gamma_type is the marginal non-pecuniary value of firm social
+orientation to a type-m CEO). The square-root and quadratic forms are reported as
+robustness; see ff_robustness_table.py for the across-form comparison.
+
+This script demonstrates, by simulation, that under Convention A with the linear
+amenity:
   (1) the profiled objective has a single interior maximum at the true
       (beta, gamma_h) -- no flat ridge; and
-  (2) the maximum-score estimator recovers the truth across replications,
-      with a SMALLER beta_hat--gamma_h_hat correlation and tighter dispersion
-      than the linear amenity NP = gamma_type * S_f (the collinearity that
-      limits precision is weaker for the curved form).
+  (2) the maximum-score estimator recovers the truth across replications.
 
-Reported in the identification section (model_identification_convA.tex). The
-companion linear run is convA_linear.py; this file subsumes it via the printed
-comparison. Numbers are illustrative at a stylized DGP, NOT the estimation
-sample -- rerun at the empirical covariate distributions and N for the paper.
+Numbers are illustrative at a stylized DGP, NOT the estimation sample -- rerun at
+the empirical covariate distributions and N for the paper.
 
 Outputs (written to the current working directory):
-  rats_A_sqrt.npy  -- (40 x 3) array of [beta/alpha, gamma_h/alpha, gamma_l/alpha]
+  rats_A_linear.npy -- (40 x 3) array of [beta/alpha, gamma_h/alpha, gamma_l/alpha]
   fig_mc.png, fig_mc.pdf -- two-panel identification figure
 
-Run:  python3.13 convA_sqrt_fig.py
+Run:  python3.13 convA_fig.py
 Deps: numpy, scipy, matplotlib
 """
-import numpy as np, math
+import numpy as np
 import matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot as plt
 from scipy.optimize import linear_sum_assignment, linprog, differential_evolution
-# alpha,beta,xi,gh,gl ; amenity NP = gamma_type * sqrt(S_f)  (SQUARE-ROOT baseline)
+# alpha,beta,xi,gh,gl ; amenity NP = gamma_type * S_f  (LINEAR baseline)
 TH=np.array([2.0,1.0,1.5,0.8,0.0])
 
 def gen(T,N,SIG,seed):
@@ -42,8 +43,7 @@ def gen(T,N,SIG,seed):
         typ=(Sm>=np.median(Sm)).astype(int)
         indf=rng.integers(0,3,N);indm=rng.integers(0,3,N);Ind=(indf[:,None]==indm[None,:]).astype(float)
         MV=TH[0]*np.outer(Wf,Wm)+TH[1]*np.outer(Sf,Sm)+TH[2]*Ind        # total match value (gamma-free)
-        rSf=np.sqrt(Sf)
-        NP=np.where(typ[None,:]==1,TH[3],TH[4])*rSf[:,None]             # SQRT amenity gamma_type*sqrt(S_f)
+        NP=np.where(typ[None,:]==1,TH[3],TH[4])*Sf[:,None]             # LINEAR amenity gamma_type*S_f
         Phi=MV+SIG*rng.standard_normal((N,N))                          # Conv A: assignment on MV
         r,c=linear_sum_assignment(-Phi)
         nv=2*N;Aub=np.zeros((N*N,nv));bub=np.zeros(N*N);k=0
@@ -58,9 +58,8 @@ def gen(T,N,SIG,seed):
                 if j==i:continue
                 mj=c[j]
                 ca=Wf[i]*Wm[mi]-Wf[i]*Wm[mj]; cb=Sf[i]*Sm[mi]-Sf[i]*Sm[mj]; cx=Ind[i,mi]-Ind[i,mj]
-                # Conv A ineq uses sqrt(S_f) in the amenity regressors
-                gh=(-(rSf[i]) if typ[mi]==1 else 0.0)+(rSf[j] if typ[mj]==1 else 0.0)
-                gl=(-(rSf[i]) if typ[mi]==0 else 0.0)+(rSf[j] if typ[mj]==0 else 0.0)
+                gh=(-(Sf[i]) if typ[mi]==1 else 0.0)+(Sf[j] if typ[mj]==1 else 0.0)
+                gl=(-(Sf[i]) if typ[mi]==0 else 0.0)+(Sf[j] if typ[mj]==0 else 0.0)
                 Rows.append([ca,cb,cx,gh,gl]);B.append(-(P[i]-P[j]))
     return np.array(Rows),np.array(B)
 
@@ -71,9 +70,9 @@ for rep in range(40):
     res=differential_evolution(lambda th:-np.sum(M@th+b>=-1e-9),
         bounds=[(0.1,6),(-2,5),(0,5),(-1,4),(-3,3)],maxiter=70,popsize=20,seed=rep,polish=True,tol=1e-8)
     th=res.x; rats.append([th[1]/th[0],th[3]/th[0],th[4]/th[0]])
-rats=np.array(rats); np.save('rats_A_sqrt.npy',rats)
+rats=np.array(rats); np.save('rats_A_linear.npy',rats)
 corr=np.corrcoef(rats[:,0],rats[:,1])[0,1]
-print("Conv A + SQRT amenity, ratios to alpha (true beta/a=0.5, gh/a=0.4, gl/a=0):")
+print("Conv A + LINEAR amenity, ratios to alpha (true beta/a=0.5, gh/a=0.4, gl/a=0):")
 print(f"  beta/a = {rats[:,0].mean():.3f} (sd {rats[:,0].std():.3f})")
 print(f"  gh/a   = {rats[:,1].mean():.3f} (sd {rats[:,1].std():.3f})")
 print(f"  gl/a   = {rats[:,2].mean():.3f} (sd {rats[:,2].std():.3f})")
@@ -97,5 +96,5 @@ ax[1].scatter(rats[:,0],rats[:,1],s=26,color='#3182bd',edgecolor='white',zorder=
 ax[1].plot(0.5,0.4,'*',color='red',ms=16,mec='white',zorder=4); ax[1].text(0.52,0.41,'truth',color='red',fontsize=10)
 ax[1].axvline(0.5,color='grey',lw=0.6,ls=':'); ax[1].axhline(0.4,color='grey',lw=0.6,ls=':')
 ax[1].set_xlabel(r'$\hat\beta/\hat\alpha$'); ax[1].set_ylabel(r'$\hat\gamma_h/\hat\alpha$')
-ax[1].set_title(r'Monte Carlo estimates (40 reps)'+'\n'+r'recover the truth ($\sqrt{S_f}$ amenity)',fontsize=10)
-plt.tight_layout(); plt.savefig('fig_mc.png',dpi=160); plt.savefig('fig_mc.pdf'); print("saved fig_mc (sqrt)")
+ax[1].set_title(r'Monte Carlo estimates (40 reps)'+'\n'+r'recover the truth (linear $S_f$ amenity)',fontsize=10)
+plt.tight_layout(); plt.savefig('fig_mc.png',dpi=160); plt.savefig('fig_mc.pdf'); print("saved fig_mc (linear baseline)")
